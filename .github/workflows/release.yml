@@ -1,0 +1,51 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build Windows (x64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Package release archive
+        shell: pwsh
+        run: |
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "dev" }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target/release/ios-todo.exe dist/ios-todo.exe
+          Compress-Archive -Path dist/ios-todo.exe -DestinationPath "dist/ios-todo-$tag-windows-x64.zip" -Force
+          $exeHash = (Get-FileHash dist/ios-todo.exe -Algorithm SHA256).Hash.ToLower()
+          $zipHash = (Get-FileHash "dist/ios-todo-$tag-windows-x64.zip" -Algorithm SHA256).Hash.ToLower()
+          @(
+            "$exeHash  ios-todo.exe"
+            "$zipHash  ios-todo-$tag-windows-x64.zip"
+          ) | Set-Content -Encoding UTF8 dist/SHA256SUMS.txt
+
+      - name: Upload GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/ios-todo.exe
+            dist/ios-todo-*-windows-x64.zip
+            dist/SHA256SUMS.txt
